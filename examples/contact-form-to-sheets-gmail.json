@@ -1,0 +1,164 @@
+{
+  "name": "Website contact form to Sheets and Gmail",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "nodes": [
+    {
+      "name": "Website submission",
+      "id": "20105583-17ba-49aa-b85e-00a5e5723810",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "notes": "Configure the existing website form backend to send JSON with name, email and message. Set the shared header in server-side configuration.",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "website-contact-intake",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "name": "Prepare entry",
+      "id": "20105583-17ba-49aa-b85e-00a5e5723811",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        0
+      ],
+      "notes": "The three fields are required. Independent submissions from the same person are retained.",
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const body = $json.body ?? {};\nconst fields = ['name', 'email', 'message'];\nconst entry = {};\nfor (const field of fields) {\n  const value = body[field];\n  if (typeof value !== 'string' || value.trim() === '') {\n    throw new Error('Missing contact form field: ' + field);\n  }\n  entry[field] = value.trim();\n}\nreturn { json: entry };"
+      }
+    },
+    {
+      "name": "Append entry",
+      "id": "20105583-17ba-49aa-b85e-00a5e5723812",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        500,
+        0
+      ],
+      "notes": "Select your Google Sheets credential and workbook. The Contacts tab needs exactly these headers: name, email, message.",
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contacts"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "useAppend": true
+        }
+      }
+    },
+    {
+      "name": "Confirm receipt",
+      "id": "20105583-17ba-49aa-b85e-00a5e5723813",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        750,
+        0
+      ],
+      "notes": "Acknowledge after the row is saved. A later notification failure does not ask the website to resubmit.",
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"received\":true}",
+        "options": {
+          "responseCode": 201
+        }
+      }
+    },
+    {
+      "name": "Notify owner",
+      "id": "20105583-17ba-49aa-b85e-00a5e5723814",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1000,
+        0
+      ],
+      "notes": "Choose the owner Gmail credential and replace the example recipient. If notification fails, verify Gmail Sent and resend the notification only.",
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "owner@example.invalid",
+        "subject": "New website contact request",
+        "emailType": "text",
+        "message": "={{ 'Name: ' + $('Prepare entry').item.json.name + '\\nEmail: ' + $('Prepare entry').item.json.email + '\\n\\n' + $('Prepare entry').item.json.message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Website submission": {
+      "main": [
+        [
+          {
+            "node": "Prepare entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare entry": {
+      "main": [
+        [
+          {
+            "node": "Append entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append entry": {
+      "main": [
+        [
+          {
+            "node": "Confirm receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm receipt": {
+      "main": [
+        [
+          {
+            "node": "Notify owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
